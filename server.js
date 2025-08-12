@@ -58,7 +58,8 @@ app.get('/minted-bricks', (req, res) => {
     try {
         const bricks = getBricks();
         const mintedBricks = bricks.filter(brick => brick.sold);
-        res.json({ minted: mintedBricks.map(brick => brick.id) });
+        // Return the full metadataUri instead of just the ID for frontend matching
+        res.json({ minted: mintedBricks.map(brick => brick.metadataUri) });
     } catch (error) {
         console.error('Error fetching minted bricks', error);
         res.status(500).json({ error: 'Failed to fetch minted bricks' });
@@ -188,11 +189,15 @@ app.post('/mint-nft', async (req, res) => {
         
         // Mark brick as sold in the backend
         const { markBrickAsSold } = require('./brickWallState');
+        console.log(`🔨 Attempting to mark brick ${brickId} as sold...`);
         const success = markBrickAsSold(brickId);
         
         if (!success) {
+            console.error(`❌ Failed to mark brick ${brickId} as sold`);
             return res.status(400).json({ error: 'Brick not found or already sold' });
         }
+        
+        console.log(`✅ Brick ${brickId} successfully marked as sold`);
         
         // Log the successful minting
         console.log(`🎉 NFT Minted Successfully!`);
@@ -221,10 +226,21 @@ app.post('/webhook', express.raw({ type: 'application/json' }), async (req, res)
     const sig = req.headers['stripe-signature'];
     let event;
 
+    console.log('🔔 Webhook received:', {
+        method: req.method,
+        url: req.url,
+        headers: req.headers,
+        bodyLength: req.body ? req.body.length : 0
+    });
+
     try {
         event = stripe.webhooks.constructEvent(req.body, sig, endpointSecret);
+        console.log('✅ Webhook signature verified successfully');
+        console.log('📋 Event type:', event.type);
     } catch (err) {
-        console.error('Webhook signature verification failed:', err.message);
+        console.error('❌ Webhook signature verification failed:', err.message);
+        console.error('🔑 Expected secret:', endpointSecret);
+        console.error('🔑 Received signature:', sig);
         return res.status(400).send(`Webhook Error: ${err.message}`);
     }
 
@@ -232,17 +248,86 @@ app.post('/webhook', express.raw({ type: 'application/json' }), async (req, res)
         const session = event.data.object;
         const brickId = session.metadata.brickId;
         
+        console.log('💰 Checkout session completed:', {
+            sessionId: session.id,
+            brickId: brickId,
+            metadata: session.metadata,
+            paymentStatus: session.payment_status
+        });
+        
         if (brickId) {
             try {
-                markBrickAsSold(brickId);
-                console.log(`Brick ${brickId} marked as sold`);
+                const success = markBrickAsSold(brickId);
+                if (success) {
+                    console.log(`🎉 Brick ${brickId} successfully marked as sold`);
+                } else {
+                    console.error(`❌ Failed to mark brick ${brickId} as sold`);
+                }
             } catch (error) {
-                console.error('Error marking brick as sold:', error);
+                console.error('❌ Error marking brick as sold:', error);
             }
+        } else {
+            console.warn('⚠️ No brickId found in session metadata');
         }
+    } else {
+        console.log('ℹ️ Webhook event type not handled:', event.type);
     }
 
     res.json({ received: true });
+});
+
+// Test endpoint for manual brick marking
+app.post('/test-mark-brick-sold', (req, res) => {
+    try {
+        const { brickId } = req.body;
+        
+        if (!brickId) {
+            return res.status(400).json({ error: 'Missing brickId' });
+        }
+        
+        const success = markBrickAsSold(parseInt(brickId));
+        
+        if (success) {
+            res.json({ 
+                success: true, 
+                message: `Brick ${brickId} marked as sold`,
+                timestamp: new Date().toISOString()
+            });
+        } else {
+            res.status(400).json({ 
+                success: false, 
+                error: `Failed to mark brick ${brickId} as sold` 
+            });
+        }
+    } catch (error) {
+        console.error('Error in test endpoint:', error);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
+// Debug endpoint to see all bricks and their status
+app.get('/debug-bricks', (req, res) => {
+    try {
+        const { getBricks, getBrickStats } = require('./brickWallState');
+        const bricks = getBricks();
+        const stats = getBrickStats();
+        
+        // Show first 5 bricks and last 5 bricks for debugging
+        const firstFive = bricks.slice(0, 5);
+        const lastFive = bricks.slice(-5);
+        
+        res.json({
+            totalBricks: bricks.length,
+            stats: stats,
+            firstFive: firstFive,
+            lastFive: lastFive,
+            soldBricks: bricks.filter(b => b.sold).length,
+            availableBricks: bricks.filter(b => !b.sold).length
+        });
+    } catch (error) {
+        console.error('Error in debug endpoint:', error);
+        res.status(500).json({ error: 'Debug endpoint failed: ' + error.message });
+    }
 });
 
 // Health check
