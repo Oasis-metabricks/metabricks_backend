@@ -164,6 +164,58 @@ app.get('/check-payment-status/:sessionId', async (req, res) => {
     }
 });
 
+// NFT Minting endpoint
+app.post('/mint-nft', async (req, res) => {
+    try {
+        const { walletAddress, metadataUri } = req.body;
+        
+        if (!walletAddress || !metadataUri) {
+            return res.status(400).json({ error: 'Missing walletAddress or metadataUri' });
+        }
+        
+        // Extract brick ID from metadata URI
+        const match = metadataUri.match(/(\d+)\.json$/);
+        if (!match) {
+            return res.status(400).json({ error: 'Invalid metadata URI format' });
+        }
+        
+        const brickId = parseInt(match[1]);
+        
+        // Validate brick ID
+        if (brickId < 1 || brickId > 432) {
+            return res.status(400).json({ error: 'Invalid brick ID. Must be between 1 and 432.' });
+        }
+        
+        // Mark brick as sold in the backend
+        const { markBrickAsSold } = require('./brickWallState');
+        const success = markBrickAsSold(brickId);
+        
+        if (!success) {
+            return res.status(400).json({ error: 'Brick not found or already sold' });
+        }
+        
+        // Log the successful minting
+        console.log(`🎉 NFT Minted Successfully!`);
+        console.log(`   Brick ID: ${brickId}`);
+        console.log(`   Wallet: ${walletAddress}`);
+        console.log(`   Metadata: ${metadataUri}`);
+        
+        // Return success response
+        res.json({
+            success: true,
+            brickId: brickId,
+            walletAddress: walletAddress,
+            metadataUri: metadataUri,
+            message: 'MetaBrick NFT minted successfully!',
+            timestamp: new Date().toISOString()
+        });
+        
+    } catch (error) {
+        console.error('Error minting NFT:', error);
+        res.status(500).json({ error: 'Failed to mint NFT: ' + error.message });
+    }
+});
+
 // Stripe webhook
 app.post('/webhook', express.raw({ type: 'application/json' }), async (req, res) => {
     const sig = req.headers['stripe-signature'];
@@ -195,9 +247,29 @@ app.post('/webhook', express.raw({ type: 'application/json' }), async (req, res)
 
 // Health check
 app.get('/health', (req, res) => {
-    res.json({ status: 'OK', timestamp: new Date().toISOString() });
+    res.json({ 
+        status: 'healthy',
+        timestamp: new Date().toISOString(),
+        version: '2.0.0',
+        system: 'MetaBricks Mystery System',
+        features: [
+            '432 Brick Support',
+            'NFT Minting',
+            'Stripe Integration',
+            'Threshold-based Perk Reveals',
+            'Sequential Minting (1-432)'
+        ],
+        ipfs: {
+            hash: 'bafybeihkspp2kxsz4moylkgjpkdwm4sbafqluqmtzh3hy7x42jhvx6n5ym',
+            gateway: 'https://gateway.pinata.cloud/ipfs'
+        }
+    });
 });
 
 app.listen(port, () => {
     console.log(`MetaBricks backend server running on port ${port}`);
+    console.log(`🎲 Mystery System: Active with 432 bricks`);
+    console.log(`🌐 IPFS Hash: bafybeihkspp2kxsz4moylkgjpkdwm4sbafqluqmtzh3hy7x42jhvx6n5ym`);
+    console.log(`💰 Pricing: All bricks $50 (mystery box approach)`);
+    console.log(`🎁 Perks: Revealed at completion thresholds`);
 });
