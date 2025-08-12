@@ -60,8 +60,20 @@ app.get('/minted-bricks', (req, res) => {
         const mintedBricks = bricks.filter(brick => brick.sold);
         res.json({ minted: mintedBricks.map(brick => brick.id) });
     } catch (error) {
-        console.error('Error fetching minted bricks:', error);
+        console.error('Error fetching minted bricks', error);
         res.status(500).json({ error: 'Failed to fetch minted bricks' });
+    }
+});
+
+// Get mystery system information
+app.get('/mystery-system', (req, res) => {
+    try {
+        const { getCompletionMilestone } = require('./brickWallState');
+        const milestone = getCompletionMilestone();
+        res.json(milestone);
+    } catch (error) {
+        console.error('Error fetching mystery system info:', error);
+        res.status(500).json({ error: 'Failed to fetch mystery system info' });
     }
 });
 
@@ -92,16 +104,18 @@ app.post('/create-checkout-session', async (req, res) => {
             }
         }
         
-        if (!actualPrice && actualBrickId) {
-            // Get price from brick data
-            const brick = getBrickById(actualBrickId);
-            if (brick) {
-                actualPrice = brick.price;
-            }
+        if (!actualPrice) {
+            // All bricks now cost $50
+            actualPrice = 50;
         }
         
-        if (!actualBrickId || !actualPrice) {
-            return res.status(400).json({ error: 'Missing brickId or price' });
+        if (!actualBrickId) {
+            return res.status(400).json({ error: 'Missing brickId' });
+        }
+        
+        // Validate brick ID is within range
+        if (actualBrickId < 1 || actualBrickId > 432) {
+            return res.status(400).json({ error: 'Invalid brick ID. Must be between 1 and 432.' });
         }
         
         const session = await stripe.checkout.sessions.create({

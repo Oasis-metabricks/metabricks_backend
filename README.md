@@ -11,11 +11,24 @@ This is the Node.js backend server for the MetaBricks NFT platform, synced from 
 ## 📊 Current Data
 
 - **Total Bricks**: 432 (24x18 wall)
-- **Brick Types**:
-  - Regular: 360 bricks ($10 each)
-  - Industrial: 60 bricks ($25 each)
-  - Legendary: 12 bricks ($100 each)
+- **Brick System**: Mystery Box - All bricks cost $50
+- **IPFS Hash**: `bafybeihkspp2kxsz4moylkgjpkdwm4sbafqluqmtzh3hy7x42jhvx6n5ym`
 - **Minted Bricks**: 12 (see `heroku_sync_data.json` for details)
+
+## 🎲 Mystery System
+
+### **How It Works:**
+- **All bricks cost $50** - no price variation
+- **Rarity is hidden** until after purchase
+- **Perks revealed** at completion milestones
+- **Guaranteed perk**: MetaBrick Keychain for every purchase
+
+### **Perk Reveal Thresholds:**
+- **10% (43 bricks)**: First exciting perks (FREE hApp, FREE OLAND, FREE Statue)
+- **25% (108 bricks)**: Bronze and Silver API access
+- **50% (216 bricks)**: Gold API and premium perks
+- **75% (324 bricks)**: Advanced integration perks
+- **100% (432 bricks)**: OASIS integration and early access
 
 ## 🏗️ Architecture
 
@@ -25,6 +38,7 @@ This is the Node.js backend server for the MetaBricks NFT platform, synced from 
 - **Stripe Integration**: Payment processing
 - **Brick Management**: 432 brick wall state management
 - **Webhook Support**: Stripe webhook processing
+- **Mystery System**: Threshold-based perk reveals
 
 ### API Endpoints
 
@@ -34,6 +48,9 @@ This is the Node.js backend server for the MetaBricks NFT platform, synced from 
 - `GET /brick/:id` - Get specific brick by ID
 - `GET /minted-bricks` - Get list of minted brick IDs
 - `POST /reset-minted-bricks` - Reset all bricks to unsold state
+
+#### Mystery System
+- `GET /mystery-system` - Get completion milestone information
 
 #### Payments
 - `POST /create-checkout-session` - Create Stripe checkout session
@@ -92,7 +109,7 @@ See `env.example` for all required environment variables:
 ```
 metabricks_backend/
 ├── server.js              # Main Express server
-├── brickWallState.js      # Brick wall state management
+├── brickWallState.js      # Brick wall state management (Updated)
 ├── package.json           # Dependencies and scripts
 ├── env.example           # Environment variables template
 ├── README.md             # This file
@@ -100,65 +117,43 @@ metabricks_backend/
 └── node_modules/         # Dependencies
 ```
 
-## 🔄 Data Sync
+## 🚀 Deployment to Heroku
 
-This repository contains data synced from the live Heroku deployment:
+### **Update and Deploy:**
 
-- **Brick Data**: All 432 bricks with current state
-- **Minted Bricks**: 12 bricks that have been purchased
-- **IPFS Metadata**: Real Pinata IPFS hashes
+1. **Commit your changes**:
+   ```bash
+   git add .
+   git commit -m "Update to new mystery system with randomized IPFS hash"
+   ```
 
-### Sync Process
+2. **Push to Heroku**:
+   ```bash
+   git push heroku main
+   ```
 
-The data was synced using `sync_heroku_data.js` which:
-1. Fetches current brick data from Heroku
-2. Transforms data to match local structure
-3. Updates `brickWallState.js` with live data
-4. Saves raw data to `heroku_sync_data.json`
+3. **Verify deployment**:
+   ```bash
+   heroku logs --tail
+   ```
 
-## 🚀 Deployment
+### **What's Been Updated:**
 
-### Heroku
+- ✅ **New IPFS Hash**: `bafybeihkspp2kxsz4moylkgjpkdwm4sbafqluqmtzh3hy7x42jhvx6n5ym`
+- ✅ **Uniform Pricing**: All bricks now $50
+- ✅ **Mystery System**: Rarity hidden until purchase
+- ✅ **Threshold Perks**: Perks revealed at completion milestones
+- ✅ **Sequential Minting**: Bricks 1-432 in order
+- ✅ **API Endpoints**: New mystery system endpoint
 
-This backend is currently deployed on Heroku at:
-`https://metabricks-backend-api-66e7d2abb038.herokuapp.com`
+## 🎯 Next Steps
 
-### Local Development
+1. **Deploy to Heroku** with updated code
+2. **Test the complete flow** end-to-end
+3. **Verify mystery system** is working
+4. **Monitor perk reveals** at thresholds
+5. **Launch MetaBricks** for public sale!
 
-```bash
-npm run dev  # Uses nodemon for auto-restart
-```
-
-### Production
-
-```bash
-npm start    # Uses node directly
-```
-
-## 📈 Monitoring
-
-- **Health Check**: `GET /health`
-- **Brick Stats**: `GET /brick-stats`
-- **Error Logging**: Console and Heroku logs
-
-## 🔗 Frontend Integration
-
-The frontend connects to this backend via:
-- **Local**: `http://localhost:3001`
-- **Production**: `https://metabricks-backend-api-66e7d2abb038.herokuapp.com`
-
-## 📝 License
-
-This project is part of the MetaBricks NFT platform.
-
-## 🤝 Contributing
-
-1. Fork the repository
-2. Create a feature branch
-3. Make your changes
-4. Test thoroughly
-5. Submit a pull request
-
-## 📞 Support
-
-For support, please contact the MetaBricks team.
+---
+*Last Updated: $(date)*
+*MetaBricks Mystery System Ready!* 🎲✨

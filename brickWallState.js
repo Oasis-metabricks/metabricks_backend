@@ -1,81 +1,55 @@
-const BRICK_TYPES = {
-    regular: { count: 360, price: 10 },
-    industrial: { count: 60, price: 25 },
-    legendary: { count: 12, price: 100 }
+// Updated MetaBricks configuration with new randomized IPFS hash
+const BRICK_CONFIG = {
+    // New randomized MetaBricks IPFS hash
+    IPFS_CID: 'bafybeihkspp2kxsz4moylkgjpkdwm4sbafqluqmtzh3hy7x42jhvx6n5ym',
+    // All bricks cost the same for mystery box approach
+    UNIFORM_PRICE: 50,
+    // Total bricks in the wall
+    TOTAL_BRICKS: 432,
+    // Wall dimensions
+    ROWS: 24,
+    COLS: 18
 };
 
-// Generate all 432 bricks (24x18 wall)
+// Generate all 432 bricks with mystery system
 function generateAllBricks() {
     const bricks = [];
-    let brickId = 1;
     
-    // Generate regular bricks (360)
-    for (let i = 0; i < BRICK_TYPES.regular.count; i++) {
-        bricks.push({
+    for (let brickId = 1; brickId <= BRICK_CONFIG.TOTAL_BRICKS; brickId++) {
+        // Calculate position on the wall
+        const row = Math.floor((brickId - 1) / BRICK_CONFIG.COLS);
+        const col = (brickId - 1) % BRICK_CONFIG.COLS;
+        
+        // All bricks have the same price for mystery box approach
+        const brick = {
             id: brickId,
-            type: 'regular',
-            price: BRICK_TYPES.regular.price,
+            // Mystery system - type will be revealed after purchase
+            type: 'mystery',
+            price: BRICK_CONFIG.UNIFORM_PRICE,
             sold: false,
+            
             // Frontend expected properties
             name: `MetaBrick #${brickId}`,
             seriesNumber: brickId,
-            mintPrice: `$${BRICK_TYPES.regular.price}`,
-            image: `https://gateway.pinata.cloud/ipfs/QmYourHashHere/regular_${i % 20}.png`,
-            // Backend properties (for compatibility)
-            metadataUri: `https://gateway.pinata.cloud/ipfs/QmYourHashHere/${brickId}.json`,
-            imageUrl: `https://gateway.pinata.cloud/ipfs/QmYourHashHere/regular_${i % 20}.png`,
+            mintPrice: `$${BRICK_CONFIG.UNIFORM_PRICE}`,
+            
+            // New metadata URI pointing to randomized IPFS folder
+            metadataUri: `https://gateway.pinata.cloud/ipfs/${BRICK_CONFIG.IPFS_CID}/${brickId}.json`,
+            
+            // Position on the wall
             position: {
-                row: Math.floor((brickId - 1) / 24),
-                col: (brickId - 1) % 24
-            }
-        });
-        brickId++;
-    }
-    
-    // Generate industrial bricks (60)
-    for (let i = 0; i < BRICK_TYPES.industrial.count; i++) {
-        bricks.push({
-            id: brickId,
-            type: 'industrial',
-            price: BRICK_TYPES.industrial.price,
-            sold: false,
-            // Frontend expected properties
-            name: `MetaBrick #${brickId}`,
-            seriesNumber: brickId,
-            mintPrice: `$${BRICK_TYPES.industrial.price}`,
-            image: `https://gateway.pinata.cloud/ipfs/QmYourHashHere/industrial_${i % 7}.png`,
-            // Backend properties (for compatibility)
-            metadataUri: `https://gateway.pinata.cloud/ipfs/QmYourHashHere/${brickId}.json`,
-            imageUrl: `https://gateway.pinata.cloud/ipfs/QmYourHashHere/industrial_${i % 7}.png`,
-            position: {
-                row: Math.floor((brickId - 1) / 24),
-                col: (brickId - 1) % 24
-            }
-        });
-        brickId++;
-    }
-    
-    // Generate legendary bricks (12)
-    for (let i = 0; i < BRICK_TYPES.legendary.count; i++) {
-        bricks.push({
-            id: brickId,
-            type: 'legendary',
-            price: BRICK_TYPES.legendary.price,
-            sold: false,
-            // Frontend expected properties
-            name: `MetaBrick #${brickId}`,
-            seriesNumber: brickId,
-            mintPrice: `$${BRICK_TYPES.legendary.price}`,
-            image: `https://gateway.pinata.cloud/ipfs/QmYourHashHere/legendary_${i % 3}.png`,
-            // Backend properties (for compatibility)
-            metadataUri: `https://gateway.pinata.cloud/ipfs/QmYourHashHere/${brickId}.json`,
-            imageUrl: `https://gateway.pinata.cloud/ipfs/QmYourHashHere/legendary_${i % 3}.png`,
-            position: {
-                row: Math.floor((brickId - 1) / 24),
-                col: (brickId - 1) % 24
-            }
-        });
-        brickId++;
+                row: row,
+                col: col,
+                display: `X${col + 1}, Y${row + 1}`
+            },
+            
+            // Mystery system properties
+            rarity: 'mystery', // Will be revealed after purchase
+            perks: 'mystery',  // Will be revealed at thresholds
+            guaranteedPerk: 'MetaBrick Keychain' // Only guaranteed perk
+        };
+        
+        bricks.push(brick);
     }
     
     return bricks;
@@ -98,22 +72,18 @@ function getBrickStats() {
         total,
         sold,
         available,
-        types: {
-            regular: {
-                total: BRICK_TYPES.regular.count,
-                sold: bricks.filter(brick => brick.type === 'regular' && brick.sold).length,
-                available: BRICK_TYPES.regular.count - bricks.filter(brick => brick.type === 'regular' && brick.sold).length
-            },
-            industrial: {
-                total: BRICK_TYPES.industrial.count,
-                sold: bricks.filter(brick => brick.type === 'industrial' && brick.sold).length,
-                available: BRICK_TYPES.industrial.count - bricks.filter(brick => brick.type === 'industrial' && brick.sold).length
-            },
-            legendary: {
-                total: BRICK_TYPES.legendary.count,
-                sold: bricks.filter(brick => brick.type === 'legendary' && brick.sold).length,
-                available: BRICK_TYPES.legendary.count - bricks.filter(brick => brick.type === 'legendary' && brick.sold).length
-            }
+        completionPercentage: Math.round((sold / total) * 100),
+        revenue: sold * BRICK_CONFIG.UNIFORM_PRICE,
+        mysterySystem: {
+            description: 'All bricks cost $50 with mystery rarity and perks',
+            guaranteedPerk: 'MetaBrick Keychain',
+            perkRevealThresholds: [
+                { percentage: 10, bricksRequired: 43, description: 'First exciting perks revealed' },
+                { percentage: 25, bricksRequired: 108, description: 'Bronze and Silver API access' },
+                { percentage: 50, bricksRequired: 216, description: 'Gold API and premium perks' },
+                { percentage: 75, bricksRequired: 324, description: 'Advanced integration perks' },
+                { percentage: 100, bricksRequired: 432, description: 'OASIS integration and early access' }
+            ]
         }
     };
     
@@ -127,17 +97,49 @@ function getBrickById(id) {
 
 // Mark brick as sold
 function markBrickAsSold(id) {
-    const brick = bricks.find(brick => brick.id === parseInt(id));
+    const brick = getBrickById(id);
     if (brick) {
         brick.sold = true;
+        brick.soldAt = new Date().toISOString();
+        
+        // Log the sale for tracking
+        console.log(`🎉 MetaBrick #${id} sold for $${brick.price}!`);
+        
         return true;
     }
     return false;
 }
 
-// Reset brick wall
+// Reset all bricks to unsold state
 function resetBrickWall() {
-    bricks = generateAllBricks();
+    bricks.forEach(brick => {
+        brick.sold = false;
+        delete brick.soldAt;
+    });
+    console.log('🔄 MetaBricks wall reset - all bricks available for purchase');
+}
+
+// Get next available brick (for sequential minting)
+function getNextAvailableBrick() {
+    return bricks.find(brick => !brick.sold);
+}
+
+// Get completion milestone info
+function getCompletionMilestone() {
+    const stats = getBrickStats();
+    const currentPercentage = stats.completionPercentage;
+    
+    // Find the next milestone
+    const milestones = stats.mysterySystem.perkRevealThresholds;
+    const nextMilestone = milestones.find(milestone => milestone.bricksRequired > stats.sold);
+    
+    return {
+        currentPercentage,
+        bricksSold: stats.sold,
+        nextMilestone: nextMilestone || null,
+        progressToNext: nextMilestone ? 
+            Math.round(((stats.sold / nextMilestone.bricksRequired) * 100)) : 100
+    };
 }
 
 module.exports = {
@@ -145,5 +147,8 @@ module.exports = {
     getBrickStats,
     getBrickById,
     markBrickAsSold,
-    resetBrickWall
+    resetBrickWall,
+    getNextAvailableBrick,
+    getCompletionMilestone,
+    BRICK_CONFIG
 };
