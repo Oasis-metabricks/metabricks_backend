@@ -7,8 +7,18 @@ require('dotenv').config();
 const app = express();
 const port = process.env.PORT || 3001;
 
-// Middleware
-app.use(cors());
+// Middleware - Configure CORS for production
+app.use(cors({
+    origin: [
+        'http://localhost:4200',
+        'https://metabricks-demo.surge.sh',
+        'https://metabricks-demo.surge.sh/',
+        'https://metabricks-demo.surge.sh/home'
+    ],
+    credentials: true,
+    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'Origin', 'Accept']
+}));
 app.use(bodyParser.json());
 app.use(bodyParser.urlencoded({ extended: true }));
 
@@ -160,8 +170,8 @@ app.post('/create-checkout-session', async (req, res) => {
                 },
             ],
             mode: 'payment',
-            success_url: `${process.env.FRONTEND_URL || 'https://metabricks.vercel.app'}/success?session_id={CHECKOUT_SESSION_ID}`,
-            cancel_url: `${process.env.FRONTEND_URL || 'https://metabricks.vercel.app'}/cancel`,
+            success_url: `${process.env.FRONTEND_URL || 'https://metabricks-demo.surge.sh'}/success?session_id={CHECKOUT_SESSION_ID}`,
+            cancel_url: `${process.env.FRONTEND_URL || 'https://metabricks-demo.surge.sh'}/cancel`,
             metadata: {
                 brickId: actualBrickId.toString(),
                 metadataUri: metadataUri || '',
