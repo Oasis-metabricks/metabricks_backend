@@ -13,8 +13,18 @@ app.use(bodyParser.json());
 app.use(bodyParser.urlencoded({ extended: true }));
 
 // Initialize Stripe
-const stripe = Stripe(process.env.STRIPE_SECRET_KEY || 'sk_test_REPLACE_ME');
-const endpointSecret = process.env.STRIPE_WEBHOOK_SECRET || 'whsec_REPLACE_ME';
+const stripe = Stripe(process.env.STRIPE_SECRET_KEY);
+const endpointSecret = process.env.STRIPE_WEBHOOK_SECRET;
+
+// Validate Stripe configuration
+if (!process.env.STRIPE_SECRET_KEY) {
+    console.error('❌ STRIPE_SECRET_KEY is not set in environment variables');
+    process.exit(1);
+}
+
+if (!process.env.STRIPE_WEBHOOK_SECRET) {
+    console.warn('⚠️ STRIPE_WEBHOOK_SECRET is not set - webhook verification will fail');
+}
 
 // Import brick wall state
 const { getBricks, getBrickStats, getBrickById, markBrickAsSold, resetBrickWall } = require('./brickWallState');
@@ -91,9 +101,11 @@ app.post('/reset-minted-bricks', (req, res) => {
 // Stripe checkout session creation
 app.post('/create-checkout-session', async (req, res) => {
     try {
+        console.log('🔔 Creating Stripe checkout session:', req.body);
+        
         const { brickId, price, metadataUri, walletAddress } = req.body;
         
-        // If brickId is not provided, try to extract it from metadataUri or use a default
+        // If brickId is not provided, try to extract it from metadataUri
         let actualBrickId = brickId;
         let actualPrice = price;
         
@@ -102,6 +114,7 @@ app.post('/create-checkout-session', async (req, res) => {
             const match = metadataUri.match(/(\d+)\.json$/);
             if (match) {
                 actualBrickId = parseInt(match[1]);
+                console.log(`📦 Extracted brick ID ${actualBrickId} from metadata URI`);
             }
         }
         
@@ -111,13 +124,24 @@ app.post('/create-checkout-session', async (req, res) => {
         }
         
         if (!actualBrickId) {
+            console.error('❌ Missing brickId in request');
             return res.status(400).json({ error: 'Missing brickId' });
         }
         
         // Validate brick ID is within range
         if (actualBrickId < 1 || actualBrickId > 432) {
+            console.error(`❌ Invalid brick ID: ${actualBrickId}`);
             return res.status(400).json({ error: 'Invalid brick ID. Must be between 1 and 432.' });
         }
+        
+        // Check if brick is already sold
+        const brick = getBrickById(actualBrickId);
+        if (brick && brick.sold) {
+            console.error(`❌ Brick ${actualBrickId} is already sold`);
+            return res.status(400).json({ error: 'Brick is already sold' });
+        }
+        
+        console.log(`💳 Creating Stripe session for Brick #${actualBrickId} at $${actualPrice}`);
         
         const session = await stripe.checkout.sessions.create({
             payment_method_types: ['card'],
@@ -127,7 +151,8 @@ app.post('/create-checkout-session', async (req, res) => {
                         currency: 'usd',
                         product_data: {
                             name: `MetaBrick #${actualBrickId}`,
-                            description: `MetaBrick NFT - ${actualBrickId}`,
+                            description: `MetaBrick NFT - Mystery Box - ${actualBrickId}`,
+                            images: ['https://gateway.pinata.cloud/ipfs/bafybeihkspp2kxsz4moylkgjpkdwm4sbafzjvx6n5ym/1.png']
                         },
                         unit_amount: actualPrice * 100, // Convert to cents
                     },
@@ -135,19 +160,31 @@ app.post('/create-checkout-session', async (req, res) => {
                 },
             ],
             mode: 'payment',
-            success_url: `${process.env.FRONTEND_URL || 'http://localhost:4200'}/success?session_id={CHECKOUT_SESSION_ID}`,
-            cancel_url: `${process.env.FRONTEND_URL || 'http://localhost:4200'}/cancel`,
+            success_url: `${process.env.FRONTEND_URL || 'https://metabricks.vercel.app'}/success?session_id={CHECKOUT_SESSION_ID}`,
+            cancel_url: `${process.env.FRONTEND_URL || 'https://metabricks.vercel.app'}/cancel`,
             metadata: {
                 brickId: actualBrickId.toString(),
                 metadataUri: metadataUri || '',
                 walletAddress: walletAddress || ''
-            }
+            },
+            customer_email: walletAddress ? undefined : undefined, // Optional: collect email if no wallet
+            allow_promotion_codes: true
         });
 
-        res.json({ id: session.id });
+        console.log(`✅ Stripe session created: ${session.id}`);
+        res.json({ 
+            id: session.id, 
+            checkoutUrl: session.url,
+            brickId: actualBrickId,
+            price: actualPrice
+        });
+        
     } catch (error) {
-        console.error('Error creating checkout session:', error);
-        res.status(500).json({ error: 'Failed to create checkout session' });
+        console.error('❌ Error creating checkout session:', error);
+        res.status(500).json({ 
+            error: 'Failed to create checkout session',
+            details: error.message 
+        });
     }
 });
 
@@ -252,14 +289,31 @@ app.post('/webhook', express.raw({ type: 'application/json' }), async (req, res)
             sessionId: session.id,
             brickId: brickId,
             metadata: session.metadata,
-            paymentStatus: session.payment_status
+            paymentStatus: session.payment_status,
+            amount: session.amount_total,
+            currency: session.currency
         });
         
         if (brickId) {
             try {
-                const success = markBrickAsSold(brickId);
+                // Validate the brick exists and isn't already sold
+                const brick = getBrickById(parseInt(brickId));
+                if (!brick) {
+                    console.error(`❌ Brick ${brickId} not found in system`);
+                    return res.status(400).json({ error: 'Brick not found' });
+                }
+                
+                if (brick.sold) {
+                    console.warn(`⚠️ Brick ${brickId} already marked as sold`);
+                    return res.json({ received: true, warning: 'Brick already sold' });
+                }
+                
+                // Mark brick as sold
+                const success = markBrickAsSold(parseInt(brickId));
                 if (success) {
-                    console.log(`🎉 Brick ${brickId} successfully marked as sold`);
+                    console.log(`🎉 Brick ${brickId} successfully marked as sold via Stripe payment`);
+                    console.log(`   Amount: $${(session.amount_total / 100).toFixed(2)} ${session.currency}`);
+                    console.log(`   Wallet: ${session.metadata.walletAddress || 'Not provided'}`);
                 } else {
                     console.error(`❌ Failed to mark brick ${brickId} as sold`);
                 }
@@ -269,11 +323,35 @@ app.post('/webhook', express.raw({ type: 'application/json' }), async (req, res)
         } else {
             console.warn('⚠️ No brickId found in session metadata');
         }
+    } else if (event.type === 'payment_intent.succeeded') {
+        console.log('💳 Payment intent succeeded:', event.data.object.id);
+    } else if (event.type === 'payment_intent.payment_failed') {
+        console.log('❌ Payment intent failed:', event.data.object.id);
     } else {
         console.log('ℹ️ Webhook event type not handled:', event.type);
     }
 
     res.json({ received: true });
+});
+
+// Test Stripe configuration
+app.get('/test-stripe', (req, res) => {
+    try {
+        const stripeStatus = {
+            configured: !!process.env.STRIPE_SECRET_KEY,
+            webhookSecret: !!process.env.STRIPE_WEBHOOK_SECRET,
+            frontendUrl: process.env.FRONTEND_URL || 'https://metabricks.vercel.app',
+            testMode: process.env.STRIPE_SECRET_KEY?.startsWith('sk_test_') || false
+        };
+        
+        res.json({
+            status: 'Stripe configuration check',
+            ...stripeStatus,
+            timestamp: new Date().toISOString()
+        });
+    } catch (error) {
+        res.status(500).json({ error: 'Failed to check Stripe configuration' });
+    }
 });
 
 // Test endpoint for manual brick marking
@@ -302,6 +380,41 @@ app.post('/test-mark-brick-sold', (req, res) => {
     } catch (error) {
         console.error('Error in test endpoint:', error);
         res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
+// Supporters endpoint for Hall of Fame
+app.get('/supporters', (req, res) => {
+    try {
+        const { getBricks } = require('./brickWallState');
+        const bricks = getBricks();
+        const soldBricks = bricks.filter(brick => brick.sold);
+        
+        // Group bricks by wallet address (for now, using placeholder data)
+        // In the future, this will come from actual purchase records
+        const supporters = [];
+        
+        soldBricks.forEach((brick, index) => {
+            // Create a unique supporter ID for each brick
+            const supporterId = `Supporter_${brick.id.toString().padStart(3, '0')}`;
+            
+            supporters.push({
+                walletAddress: supporterId,
+                brickId: brick.id,
+                purchaseDate: brick.soldAt || new Date().toISOString(),
+                contribution: 50, // Each brick costs $50
+                metadataUri: brick.metadataUri
+            });
+        });
+        
+        res.json({
+            totalSupporters: supporters.length,
+            totalRevenue: supporters.length * 50,
+            supporters: supporters
+        });
+    } catch (error) {
+        console.error('Error fetching supporters:', error);
+        res.status(500).json({ error: 'Failed to fetch supporters: ' + error.message });
     }
 });
 
@@ -354,7 +467,21 @@ app.get('/health', (req, res) => {
 app.listen(port, () => {
     console.log(`MetaBricks backend server running on port ${port}`);
     console.log(`🎲 Mystery System: Active with 432 bricks`);
-    console.log(`🌐 IPFS Hash: bafybeihkspp2kxsz4moylkgjpkdwm4sbafqluqmtzh3hy7x42jhvx6n5ym`);
+    console.log(`🌐 IPFS Hash: bafybeihkspp2kxsz4moylkgjpkdwm4sbafzjvx6n5ym`);
     console.log(`💰 Pricing: All bricks $50 (mystery box approach)`);
     console.log(`🎁 Perks: Revealed at completion thresholds`);
+    
+    // Stripe status
+    if (process.env.STRIPE_SECRET_KEY) {
+        const isTest = process.env.STRIPE_SECRET_KEY.startsWith('sk_test_');
+        console.log(`💳 Stripe: ${isTest ? 'TEST' : 'LIVE'} mode configured`);
+    } else {
+        console.log(`❌ Stripe: Not configured - set STRIPE_SECRET_KEY`);
+    }
+    
+    if (process.env.STRIPE_WEBHOOK_SECRET) {
+        console.log(`🔗 Webhook: Configured for payment processing`);
+    } else {
+        console.log(`⚠️ Webhook: STRIPE_WEBHOOK_SECRET not set`);
+    }
 });
