@@ -11,20 +11,46 @@ const BRICK_CONFIG = {
     COLS: 18
 };
 
-// Generate all 432 bricks with mystery system
+// Generate all 432 bricks with mystery system and bulk buy support
 function generateAllBricks() {
     const bricks = [];
+    
+    // Define brick type distribution for bulk buy system
+    const BRICK_TYPE_DISTRIBUTION = {
+        regular: 367,      // 85% - Regular bricks
+        industrial: 57,    // 13% - Industrial bricks (for bulk buy guarantees)
+        legendary: 8       // 2% - Legendary bricks (for bulk buy guarantees)
+    };
+    
+    let brickTypeCounter = {
+        regular: 0,
+        industrial: 0,
+        legendary: 0
+    };
     
     for (let brickId = 1; brickId <= BRICK_CONFIG.TOTAL_BRICKS; brickId++) {
         // Calculate position on the wall
         const row = Math.floor((brickId - 1) / BRICK_CONFIG.COLS);
         const col = (brickId - 1) % BRICK_CONFIG.COLS;
         
+        // Determine brick type based on distribution
+        let brickType = 'regular';
+        if (brickTypeCounter.legendary < BRICK_TYPE_DISTRIBUTION.legendary) {
+            brickType = 'legendary';
+            brickTypeCounter.legendary++;
+        } else if (brickTypeCounter.industrial < BRICK_TYPE_DISTRIBUTION.industrial) {
+            brickType = 'industrial';
+            brickTypeCounter.industrial++;
+        } else {
+            brickType = 'regular';
+            brickTypeCounter.regular++;
+        }
+        
         // All bricks have the same price for mystery box approach
         const brick = {
             id: brickId,
-            // Mystery system - type will be revealed after purchase
-            type: 'mystery',
+            // Brick type for bulk buy system
+            type: brickType,
             price: BRICK_CONFIG.UNIFORM_PRICE,
             sold: false,
             
@@ -44,7 +70,8 @@ function generateAllBricks() {
             },
             
             // Mystery system properties
-            rarity: 'mystery', // Will be revealed after purchase
+            rarity: brickType === 'legendary' ? 'legendary' : 
+                   brickType === 'industrial' ? 'industrial' : 'regular',
             perks: 'mystery',  // Will be revealed at thresholds
             guaranteedPerk: 'MetaBrick Keychain' // Only guaranteed perk
         };
@@ -52,6 +79,7 @@ function generateAllBricks() {
         bricks.push(brick);
     }
     
+    console.log(`🏗️ Generated ${bricks.length} bricks:`, brickTypeCounter);
     return bricks;
 }
 
@@ -99,14 +127,23 @@ function getBrickById(id) {
 function markBrickAsSold(id) {
     const brick = getBrickById(id);
     if (brick) {
+        // Check if already sold
+        if (brick.sold) {
+            console.warn(`⚠️ MetaBrick #${id} is already sold (sold at: ${brick.soldAt})`);
+            return false;
+        }
+        
         brick.sold = true;
         brick.soldAt = new Date().toISOString();
         
         // Log the sale for tracking
         console.log(`🎉 MetaBrick #${id} sold for $${brick.price}!`);
+        console.log(`   Sold at: ${brick.soldAt}`);
+        console.log(`   Total bricks sold: ${getBrickStats().sold}/${getBrickStats().total}`);
         
         return true;
     }
+    console.error(`❌ MetaBrick #${id} not found in system`);
     return false;
 }
 

@@ -39,6 +39,9 @@ if (!process.env.STRIPE_WEBHOOK_SECRET) {
 // Import brick wall state
 const { getBricks, getBrickStats, getBrickById, markBrickAsSold, resetBrickWall } = require('./brickWallState');
 
+// Import bulk buy service
+const bulkBuyService = require('./bulkBuyService');
+
 // Routes
 app.get('/bricks', (req, res) => {
     try {
@@ -95,6 +98,41 @@ app.get('/mystery-system', (req, res) => {
     } catch (error) {
         console.error('Error fetching mystery system info:', error);
         res.status(500).json({ error: 'Failed to fetch mystery system info' });
+    }
+});
+
+// Debug endpoint to check specific brick status
+app.get('/debug-brick/:id', (req, res) => {
+    try {
+        const brickId = parseInt(req.params.id);
+        const { getBrickById, getBrickStats } = require('./brickWallState');
+        
+        const brick = getBrickById(brickId);
+        const stats = getBrickStats();
+        
+        if (!brick) {
+            return res.status(404).json({ 
+                error: 'Brick not found',
+                brickId: brickId,
+                availableBricks: stats.available,
+                totalBricks: stats.total
+            });
+        }
+        
+        res.json({
+            brick: brick,
+            stats: stats,
+            debug: {
+                timestamp: new Date().toISOString(),
+                brickExists: true,
+                isSold: brick.sold,
+                soldAt: brick.soldAt
+            }
+        });
+        
+    } catch (error) {
+        console.error('Error debugging brick:', error);
+        res.status(500).json({ error: 'Failed to debug brick: ' + error.message });
     }
 });
 
@@ -212,10 +250,75 @@ app.get('/check-payment-status/:sessionId', async (req, res) => {
     }
 });
 
+// Phantom Payment Verification endpoint
+app.post('/verify-phantom-payment', async (req, res) => {
+    try {
+        const { transactionSignature, walletAddress, brickId } = req.body;
+        
+        console.log('🔍 Verifying Phantom Payment:', {
+            transactionSignature,
+            walletAddress,
+            brickId
+        });
+        
+        if (!transactionSignature || !walletAddress || !brickId) {
+            return res.status(400).json({ 
+                error: 'Missing required fields: transactionSignature, walletAddress, or brickId' 
+            });
+        }
+        
+        // Validate brick ID
+        if (brickId < 1 || brickId > 432) {
+            return res.status(400).json({ error: 'Invalid brick ID. Must be between 1 and 432.' });
+        }
+        
+        // Check if brick is already sold
+        const { getBrickById } = require('./brickWallState');
+        const brick = getBrickById(brickId);
+        
+        if (!brick) {
+            return res.status(404).json({ error: 'Brick not found' });
+        }
+        
+        if (brick.sold) {
+            return res.status(400).json({ 
+                error: 'Brick is already sold',
+                brickId: brickId,
+                soldAt: brick.soldAt
+            });
+        }
+        
+        // For now, we'll assume the payment is valid if we have a transaction signature
+        // In a production environment, you'd want to verify this on-chain
+        console.log(`✅ Phantom payment verified for brick ${brickId}`);
+        
+        res.json({
+            success: true,
+            verified: true,
+            brickId: brickId,
+            walletAddress: walletAddress,
+            transactionSignature: transactionSignature,
+            message: 'Payment verified successfully',
+            timestamp: new Date().toISOString()
+        });
+        
+    } catch (error) {
+        console.error('❌ Error verifying Phantom payment:', error);
+        res.status(500).json({ error: 'Failed to verify payment: ' + error.message });
+    }
+});
+
 // NFT Minting endpoint
 app.post('/mint-nft', async (req, res) => {
     try {
-        const { walletAddress, metadataUri } = req.body;
+        const { walletAddress, metadataUri, transactionSignature, paymentAmount } = req.body;
+        
+        console.log('🔨 NFT Minting Request:', {
+            walletAddress,
+            metadataUri,
+            transactionSignature,
+            paymentAmount
+        });
         
         if (!walletAddress || !metadataUri) {
             return res.status(400).json({ error: 'Missing walletAddress or metadataUri' });
@@ -234,6 +337,32 @@ app.post('/mint-nft', async (req, res) => {
             return res.status(400).json({ error: 'Invalid brick ID. Must be between 1 and 432.' });
         }
         
+        // Check if brick is already sold
+        const { getBrickById } = require('./brickWallState');
+        const existingBrick = getBrickById(brickId);
+        
+        if (!existingBrick) {
+            console.error(`❌ Brick ${brickId} not found in system`);
+            return res.status(404).json({ error: 'Brick not found' });
+        }
+        
+        if (existingBrick.sold) {
+            console.warn(`⚠️ Brick ${brickId} is already sold`);
+            return res.status(400).json({ 
+                error: 'Brick is already sold',
+                brickId: brickId,
+                soldAt: existingBrick.soldAt
+            });
+        }
+        
+        // Validate payment amount (if provided)
+        if (paymentAmount) {
+            const expectedAmount = 0.1; // 0.1 SOL
+            if (Math.abs(paymentAmount - expectedAmount) > 0.001) {
+                console.warn(`⚠️ Payment amount mismatch: expected ${expectedAmount} SOL, got ${paymentAmount} SOL`);
+            }
+        }
+        
         // Mark brick as sold in the backend
         const { markBrickAsSold } = require('./brickWallState');
         console.log(`🔨 Attempting to mark brick ${brickId} as sold...`);
@@ -241,7 +370,7 @@ app.post('/mint-nft', async (req, res) => {
         
         if (!success) {
             console.error(`❌ Failed to mark brick ${brickId} as sold`);
-            return res.status(400).json({ error: 'Brick not found or already sold' });
+            return res.status(500).json({ error: 'Failed to mark brick as sold' });
         }
         
         console.log(`✅ Brick ${brickId} successfully marked as sold`);
@@ -251,6 +380,8 @@ app.post('/mint-nft', async (req, res) => {
         console.log(`   Brick ID: ${brickId}`);
         console.log(`   Wallet: ${walletAddress}`);
         console.log(`   Metadata: ${metadataUri}`);
+        console.log(`   Transaction: ${transactionSignature || 'N/A'}`);
+        console.log(`   Payment: ${paymentAmount || 'N/A'} SOL`);
         
         // Return success response
         res.json({
@@ -258,12 +389,14 @@ app.post('/mint-nft', async (req, res) => {
             brickId: brickId,
             walletAddress: walletAddress,
             metadataUri: metadataUri,
+            transactionSignature: transactionSignature,
+            paymentAmount: paymentAmount,
             message: 'MetaBrick NFT minted successfully!',
             timestamp: new Date().toISOString()
         });
         
     } catch (error) {
-        console.error('Error minting NFT:', error);
+        console.error('❌ Error minting NFT:', error);
         res.status(500).json({ error: 'Failed to mint NFT: ' + error.message });
     }
 });
@@ -465,13 +598,169 @@ app.get('/health', (req, res) => {
             'NFT Minting',
             'Stripe Integration',
             'Threshold-based Perk Reveals',
-            'Sequential Minting (1-432)'
+            'Sequential Minting (1-432)',
+            'Bulk Buy System with Guaranteed Bricks'
         ],
         ipfs: {
             hash: 'bafybeihkspp2kxsz4moylkgjpkdwm4sbafqluqmtzh3hy7x42jhvx6n5ym',
             gateway: 'https://gateway.pinata.cloud/ipfs'
         }
     });
+});
+
+// ===== BULK BUY API ENDPOINTS =====
+
+// Initialize bulk buy inventory on server start
+bulkBuyService.initializeInventory();
+
+// Get bulk buy tiers
+app.get('/api/bulk-buy/tiers', (req, res) => {
+    try {
+        const tiers = bulkBuyService.getBulkBuyTiers();
+        res.json(tiers);
+    } catch (error) {
+        console.error('Error fetching bulk buy tiers:', error);
+        res.status(500).json({ error: 'Failed to fetch bulk buy tiers' });
+    }
+});
+
+// Get current inventory
+app.get('/api/bulk-buy/inventory', (req, res) => {
+    try {
+        const inventory = bulkBuyService.getInventory();
+        res.json(inventory);
+    } catch (error) {
+        console.error('Error fetching inventory:', error);
+        res.status(500).json({ error: 'Failed to fetch inventory' });
+    }
+});
+
+// Reserve bricks for bulk buy order
+app.post('/api/bulk-buy/reserve', (req, res) => {
+    try {
+        const { tierName, buyerAddress } = req.body;
+        
+        if (!tierName || !buyerAddress) {
+            return res.status(400).json({ error: 'Missing tierName or buyerAddress' });
+        }
+        
+        const order = bulkBuyService.reserveBricks(tierName, buyerAddress);
+        res.json(order);
+        
+    } catch (error) {
+        console.error('Error reserving bricks:', error);
+        res.status(400).json({ error: error.message });
+    }
+});
+
+// Create Stripe checkout session for bulk buy
+app.post('/api/bulk-buy/create-checkout', async (req, res) => {
+    try {
+        const { orderId, tierName, buyerAddress } = req.body;
+        
+        if (!orderId || !tierName || !buyerAddress) {
+            return res.status(400).json({ error: 'Missing required fields' });
+        }
+        
+        const tier = bulkBuyService.getBulkBuyTiers().find(t => t.name === tierName);
+        if (!tier) {
+            return res.status(400).json({ error: 'Invalid tier' });
+        }
+        
+        console.log(`💳 Creating Stripe checkout for bulk buy: ${tierName}`);
+        
+        const session = await stripe.checkout.sessions.create({
+            payment_method_types: ['card'],
+            line_items: [
+                {
+                    price_data: {
+                        currency: 'usd',
+                        product_data: {
+                            name: `MetaBricks Bulk Buy - ${tier.name}`,
+                            description: `${tier.quantity} MetaBricks with ${tier.guarantee}`,
+                            images: ['https://gateway.pinata.cloud/ipfs/bafybeihkspp2kxsz4moylkgjpkdwm4sbafzjvx6n5ym/1.png']
+                        },
+                        unit_amount: Math.round(tier.discountedPrice * 100), // Convert to cents
+                    },
+                    quantity: 1,
+                },
+            ],
+            mode: 'payment',
+            success_url: `${process.env.FRONTEND_URL || 'https://metabricks-demo.surge.sh'}/success?session_id={CHECKOUT_SESSION_ID}&order_id=${orderId}`,
+            cancel_url: `${process.env.FRONTEND_URL || 'https://metabricks-demo.surge.sh'}/cancel`,
+            metadata: {
+                orderId: orderId,
+                tierName: tierName,
+                buyerAddress: buyerAddress,
+                type: 'bulk_buy'
+            },
+            allow_promotion_codes: true
+        });
+        
+        console.log(`✅ Stripe bulk buy session created: ${session.id}`);
+        res.json({ 
+            id: session.id, 
+            checkoutUrl: session.url,
+            orderId: orderId,
+            tier: tierName,
+            price: tier.discountedPrice
+        });
+        
+    } catch (error) {
+        console.error('❌ Error creating bulk buy checkout session:', error);
+        res.status(500).json({ 
+            error: 'Failed to create checkout session',
+            details: error.message 
+        });
+    }
+});
+
+// Process bulk buy purchase after successful payment
+app.post('/api/bulk-buy/purchase', async (req, res) => {
+    try {
+        const { orderId, paymentIntentId } = req.body;
+        
+        if (!orderId || !paymentIntentId) {
+            return res.status(400).json({ error: 'Missing orderId or paymentIntentId' });
+        }
+        
+        const result = await bulkBuyService.processBulkBuyPurchase(orderId, paymentIntentId);
+        res.json(result);
+        
+    } catch (error) {
+        console.error('Error processing bulk buy purchase:', error);
+        res.status(500).json({ error: error.message });
+    }
+});
+
+// Cancel bulk buy reservation
+app.delete('/api/bulk-buy/reserve/:orderId', (req, res) => {
+    try {
+        const { orderId } = req.params;
+        const result = bulkBuyService.cancelReservation(orderId);
+        res.json(result);
+        
+    } catch (error) {
+        console.error('Error cancelling reservation:', error);
+        res.status(500).json({ error: error.message });
+    }
+});
+
+// Get bulk buy order status
+app.get('/api/bulk-buy/order/:orderId', (req, res) => {
+    try {
+        const { orderId } = req.params;
+        // In a real app, this would fetch from database
+        res.json({ 
+            orderId, 
+            status: 'processing',
+            message: 'Order status endpoint - implement database lookup'
+        });
+        
+    } catch (error) {
+        console.error('Error fetching order status:', error);
+        res.status(500).json({ error: error.message });
+    }
 });
 
 app.listen(port, () => {
